@@ -67,6 +67,18 @@ for (const [label, raw] of [
   ['quotes in unquoted values', 'x,y\n0,1"'], ['junk after closing quote', 'x,y\n0,"1"z'],
   ['header only', 'x,y\n'],
 ]) test(`CSV rejects ${label}`, () => assert.throws(() => parseCSV(raw)));
+test('CSV keeps empty records for validation while ignoring blank lines', () => {
+  for (const sep of [',', ';', '\t']) {
+    const raw = ['x', 'y'].join(sep) + '\n0' + sep + '1\n';
+    const end = '\n2' + sep + '3';
+    for (const empty of [sep, ' ' + sep + ' ', '""' + sep + '""']) {
+      const table = parseCSV(raw + empty + end, sep);
+      assert.throws(() => csvPoints(table, 0, 1), /Record 3: selected columns/);
+    }
+    assert.throws(() => parseCSV(raw + '""' + end, sep), /Record 3 has 1 fields/);
+    assert.equal(parseCSV(raw + '\r\n   ' + end, sep).rows.length, 2);
+  }
+});
 test('CSV mapping rejects same columns and duplicated numeric X', () => {
   const table = parseCSV('x,y\n1,2\n1.0,3');
   assert.throws(() => csvPoints(table, 0, 0));

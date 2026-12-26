@@ -1,4 +1,4 @@
-const CACHE = 'benchflow-shell-v1';
+const CACHE = 'benchflow-shell-v2';
 const SHELL = ['./', './index.html', './styles.css', './manifest.webmanifest', './assets/icon.svg', './src/app.js', './src/chart.js', './src/csv.js', './src/demo.js', './src/model.js', './src/stats.js', './src/storage.js'];
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL))));
 self.addEventListener('activate', event => event.waitUntil((async () => {

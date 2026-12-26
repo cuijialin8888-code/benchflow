@@ -64,7 +64,7 @@ Time,Response
 60,13.2
 ```
 
-CSV needs a header and at least one numeric data row. Comma, semicolon, and tab delimiters are supported. Select two different columns; other columns are ignored. Decimal and scientific notation are accepted. Imported rows are sorted by X. Missing values, nonfinite numbers, duplicate numeric X, and malformed records are rejected. Each file creates or replaces **one run**. See [the sample CSV](examples/demo-curve.csv).
+CSV needs a header and at least one numeric data row. Comma, semicolon, and tab delimiters are supported. Select two different columns; other columns are ignored. Decimal and scientific notation are accepted. Imported rows are sorted by X. Blank lines are ignored. Rows containing delimiters or quoted fields are validated even when all fields are empty. Missing values, nonfinite numbers, duplicate numeric X, and malformed records are rejected. Each file creates or replaces **one run**. See [the sample CSV](examples/demo-curve.csv).
 
 Statistics group selected runs by their exact group name and match **exact numeric X values**. No interpolation is performed. `n` is the count of contributing runs at that X. Sample SD uses `n − 1` and is undefined for `n = 1`. The software cannot determine whether your runs are independent; select appropriate runs and keep units consistent. Default analysis includes completed runs only.
 
