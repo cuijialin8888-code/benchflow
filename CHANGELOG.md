@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Validate empty delimited and quoted CSV records so missing measurements cannot silently disappear during import. Blank lines are still ignored.
+
 ## 0.1.0 — 2026-11-04
 
 - Project/experiment organization, sample labels and run status boards/tables.

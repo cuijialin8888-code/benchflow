@@ -8,8 +8,10 @@ export function parseCSV(raw, delimiter = ',') {
   let row = [], field = '', quoted = false, closed = false;
   function pushField() { row.push(field); field = ''; closed = false; }
   function pushRow() {
+    // Ignore blank lines, but keep delimiters and quoted fields for validation.
+    const blank = !row.length && !closed && !field.trim();
     pushField();
-    if (row.some(cell => cell.trim() !== '')) rows.push(row);
+    if (!blank) rows.push(row);
     row = [];
     if (rows.length > 10001) throw new Error('CSV exceeds 10,000 data rows.');
   }
