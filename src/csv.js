@@ -1,4 +1,4 @@
-import { validatePoints } from './model.js';
+import { LIMITS, validatePoints } from './model.js';
 
 export function parseCSV(raw, delimiter = ',') {
   if (![',', ';', '\t'].includes(delimiter)) throw new Error('Unsupported delimiter.');
@@ -42,15 +42,36 @@ export function parseCSV(raw, delimiter = ',') {
 }
 
 export function csvPoints(table, xIndex, yIndex) {
-  if (!Number.isInteger(xIndex) || !Number.isInteger(yIndex) || xIndex === yIndex
-      || xIndex < 0 || yIndex < 0 || xIndex >= table.headers.length || yIndex >= table.headers.length) throw new Error('Choose two different X and Y columns.');
-  const number = (cell, row) => {
-    const value = cell.trim();
-    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) || !Number.isFinite(Number(value))) throw new Error(`Record ${row}: selected columns must contain decimal numbers (no blanks or missing values).`);
-    return Number(value);
-  };
-  const points = table.rows.map((cells, i) => ({ x: number(cells[xIndex], i + 2), y: number(cells[yIndex], i + 2) })).sort((a, b) => a.x - b.x);
-  return validatePoints(points);
+  return csvSeries(table, xIndex, [yIndex])[0].points;
+}
+
+// Sort the shared X axis once. Retain source row numbers for diagnostics.
+export function csvSeries(table, xIndex, yIndices, existingRuns = []) {
+  if (!Array.isArray(yIndices) || !yIndices.length) throw new Error('Select at least one Y column.');
+  const columns = [xIndex, ...yIndices];
+  if (new Set(columns).size !== columns.length || columns.some(i =>
+    !Number.isInteger(i) || i < 0 || i >= table.headers.length)) {
+    throw new Error('Choose distinct X and Y columns.');
+  }
+  if (existingRuns.length + yIndices.length > LIMITS.runs) throw new Error(`Workspace supports up to ${LIMITS.runs} runs.`);
+  const remaining = LIMITS.totalPoints - existingRuns.reduce((sum, run) => sum + run.points.length, 0);
+  if (table.rows.length * yIndices.length > remaining) throw new Error(`Only ${remaining} points available. Select fewer columns or reduce the row count.`);
+  function number(row, column) {
+    const value = table.rows[row][column].trim();
+    const n = Number(value);
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) || !Number.isFinite(n) || Math.abs(n) > 1e12) {
+      throw new Error(`Record ${row + 2}: selected columns require a decimal number between -1e12 and 1e12. Check “${table.headers[column]}”.`);
+    }
+    return n;
+  }
+  const order = table.rows.map((_, row) => ({ row, x: number(row, xIndex) })).sort((a, b) => a.x - b.x);
+  for (let i = 1; i < order.length; i++) {
+    if (order[i].x === order[i - 1].x) throw new Error(`X values must be unique. Check records ${order[i - 1].row + 2} and ${order[i].row + 2}.`);
+  }
+  return yIndices.map(column => ({
+    column,
+    points: validatePoints(order.map(({ x, row }) => ({ x, y: number(row, column) }))),
+  }));
 }
 
 export function csvCell(value) {
