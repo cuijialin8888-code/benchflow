@@ -1,6 +1,6 @@
 import { emptyWorkspace, validateWorkspace, parseBackup, createProject, createExperiment, createRun, createNote, removeProject, removeExperiment, timestamp, STATUSES } from './model.js';
 import { loadWorkspace, saveWorkspace, previousWorkspace } from './storage.js';
-import { parseCSV, csvPoints, measurementsCSV, summaryCSV } from './csv.js';
+import { parseCSV, csvPoints, csvSeries, measurementsCSV, summaryCSV } from './csv.js';
 import { aggregate, runSummary, formatNumber as num } from './stats.js';
 import { chartSVG, legend } from './chart.js';
 import { demoWorkspace } from './demo.js';
@@ -204,22 +204,82 @@ function confirmDialog(title, description, fn, label = 'Confirm') {
 function importDialog(runId) {
   const exp = currentExperiment(); if (!exp) return experimentDialog();
   const target = runs().find(r => r.id === runId);
-  let table = null, raw = '';
-  showDialog(target ? `Import data: ${target.name}` : 'Import a new run', `<p>Select a CSV with a header row and numeric X/Y columns. Preview and map the columns before saving. Limits: 10 MB and 10,000 rows.</p><div class="drop-zone"><label class="field">CSV file<input id="csv-file" type="file" accept=".csv,.tsv,.txt,text/csv" required></label><label class="field">Delimiter<select id="delimiter"><option value=",">Comma (,)</option><option value=";">Semicolon (;)</option><option value="tab">Tab</option></select></label></div><div id="csv-preview" class="preview"></div><div class="form-grid spaced"><label class="field">X column<select id="x-column" required disabled></select></label><label class="field">Y column<select id="y-column" required disabled></select></label></div>${target ? `<p class="notice">This replaces ${target.points.length} existing points in this run. Its status will be set to complete. Other metadata stays unchanged.</p>` : field('name', 'Run name') + field('group', 'Group / formulation', 'Control', 80) + field('sample', 'Sample ID', '', 100, false)}<p id="point-preview" class="help spaced"></p>`, async form => {
+  let table = null, raw = '', request = 0;
+  const batchPanel = `<section id="batch-panel" hidden>
+    <div class="batch-toolbar"><strong>Y columns</strong><button class="button small" type="button" id="all-y">Select all</button><button class="button small ghost" type="button" id="clear-y">Clear</button></div>
+    <p>Choose columns with the same units. Groups start separately. Use the same group only for independent replicates.</p>
+    <div id="batch-list"></div>
+  </section>`;
+  showDialog(target ? `Import data: ${target.name}` : 'Import CSV', `<p>Select a CSV with a header row and numeric X/Y columns. Preview and map the columns before saving. Limits: 10 MB and 10,000 rows.</p><div class="drop-zone"><label class="field">CSV file<input id="csv-file" type="file" accept=".csv,.tsv,.txt,text/csv" required></label><label class="field">Delimiter<select id="delimiter"><option value=",">Comma (,)</option><option value=";">Semicolon (;)</option><option value="tab">Tab</option></select></label></div><div id="csv-preview" class="preview"></div><div class="form-grid spaced"><label class="field">X column<select id="x-column" required disabled></select></label><label id="single-y" class="field">Y column<select id="y-column" required disabled></select></label></div>${target ? '' : '<label id="batch-toggle" hidden><input id="batch-mode" type="checkbox"> One run per Y column</label>'}${target ? `<p class="notice">This replaces ${target.points.length} existing points in this run. Its status will be set to complete. Other metadata stays unchanged.</p>` : '<fieldset id="single-fields">' + field('name', 'Run name') + field('group', 'Group / formulation', 'Control', 80) + field('sample', 'Sample ID', '', 100, false) + '</fieldset>'}<p id="point-preview" class="help spaced" aria-live="polite"></p>${target ? '' : batchPanel}`, async form => {
     if (!table) throw new Error('Select and preview a valid CSV first.');
+    if (batch()) {
+      const series = selectedSeries();
+      const additions = series.map(({ column, points }) => {
+        const get = key => form.get(`${key}-${column}`).trim();
+        const name = get('name'), group = get('group');
+        if (!name || !group) throw new Error(`Enter a run name and group for “${table.headers[column]}”.`);
+        return createRun(exp.id, { name, group, sample: get('sample'), status: 'complete', points });
+      });
+      return commit(data => data.runs.push(...additions), `Imported ${additions.length} runs · ${table.rows.length * additions.length} points.`);
+    }
     const points = csvPoints(table, Number($('#x-column').value), Number($('#y-column').value));
     await commit(data => {
       if (target) Object.assign(data.runs.find(r => r.id === target.id), { points, status: 'complete', updatedAt: timestamp() });
       else data.runs.push(createRun(exp.id, { name: form.get('name').trim(), group: form.get('group').trim(), sample: form.get('sample').trim(), status: 'complete', points }));
     }, `Imported ${points.length} points. Original numeric values preserved.`);
   }, target ? 'Replace data' : 'Import run');
+  const batch = () => !target && $('#batch-mode').checked;
+  const choices = () => [...document.querySelectorAll('#batch-list input[type=checkbox]')];
+  function selectedSeries() {
+    const columns = choices().filter(c => c.checked).map(c => Number(c.value));
+    return csvSeries(table, Number($('#x-column').value), columns, state.data.runs);
+  }
+  function updateMapping() {
+    const active = batch();
+    $('#single-y').hidden = active;
+    $('#y-column').disabled = active || !table;
+    $('#single-fields').hidden = $('#single-fields').disabled = active;
+    $('#batch-panel').hidden = !active;
+    for (const c of choices()) {
+      const isX = c.value === $('#x-column').value;
+      if (isX) c.checked = false;
+      c.closest('.batch-item').hidden = isX;
+      const fields = c.closest('.batch-item').querySelector('fieldset');
+      fields.hidden = fields.disabled = !active || !c.checked;
+    }
+    const count = choices().filter(c => c.checked).length;
+    $('#modal [type=submit]').textContent = active ? `Import ${count} run${count === 1 ? '' : 's'}` : 'Import run';
+    pointPreview();
+  }
+  function resetBatch() {
+    if (target) return;
+    $('#batch-mode').checked = false;
+    $('#batch-toggle').hidden = !table || table.headers.length < 3;
+    $('#batch-list').innerHTML = table && table.headers.length >= 3 ? table.headers.map((header, i) => {
+      const label = header.replace(/[\r\n]+/g, ' ');
+      const group = label.length <= 80 && label === header ? label : '';
+      return `<div class="batch-item">
+        <label><input type="checkbox" value="${i}" ${i === 1 ? 'checked' : ''}>${h(header)}</label>
+        <fieldset hidden disabled aria-label="${h(header)}">
+          ${field('name-' + i, 'Run name', label.slice(0, 100))}
+          ${field('group-' + i, 'Group', group, 80)}
+          ${field('sample-' + i, 'Sample ID', '', 100, false)}
+        </fieldset></div>`;
+    }).join('') : '';
+    updateMapping();
+  }
   function pointPreview() {
     if (!table) return;
     try {
-      const points = csvPoints(table, Number($('#x-column').value), Number($('#y-column').value));
-      $('#point-preview').textContent = `${points.length} points · X range ${num(points[0].x)}–${num(points.at(-1).x)} · Rows will be sorted by X. Duplicate X values are rejected.`;
+      const series = batch() ? selectedSeries() : [{ points: csvPoints(table, Number($('#x-column').value), Number($('#y-column').value)) }];
+      const points = series[0].points;
+      const total = batch() ? `${series.length} runs × ${points.length} rows · ` : '';
+      $('#point-preview').textContent = `${total}${series.length * points.length} points · X range ${num(points[0].x)}–${num(points.at(-1).x)} · Sorted by X.`;
       $('#modal .form-error').textContent = '';
-    } catch (error) { $('#point-preview').textContent = ''; $('#modal .form-error').textContent = error.message; }
+    } catch (error) {
+      $('#point-preview').textContent = batch() ? error.message : '';
+      $('#modal .form-error').textContent = batch() ? '' : error.message;
+    }
   }
   function preview() {
     table = null;
@@ -227,24 +287,52 @@ function importDialog(runId) {
       table = parseCSV(raw, $('#delimiter').value === 'tab' ? '\t' : $('#delimiter').value);
       $('#csv-preview').innerHTML = `<h3>Preview · ${table.rows.length} rows</h3><div class="table-scroll"><table><thead><tr>${table.headers.map(v => `<th>${h(v)}</th>`).join('')}</tr></thead><tbody>${table.rows.slice(0, 5).map(row => `<tr>${row.map(v => `<td>${h(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
       for (const id of ['x-column', 'y-column']) { $(`#${id}`).disabled = false; $(`#${id}`).innerHTML = table.headers.map((value, i) => `<option value="${i}">${h(value)}</option>`).join(''); }
-      $('#y-column').value = '1'; pointPreview();
+      $('#y-column').value = '1';
+      if (target) pointPreview(); else resetBatch();
     } catch (error) {
+      table = null;
+      resetBatch();
       $('#csv-preview').textContent = ''; $('#point-preview').textContent = '';
       $('#x-column').disabled = true; $('#y-column').disabled = true;
       $('#modal .form-error').textContent = error.message;
     }
   }
-  $('#csv-file').onchange = async event => {
+  const picker = $('#csv-file');
+  picker.onchange = async event => {
+    const token = ++request;
+    table = null; raw = '';
+    $('#csv-preview').textContent = $('#point-preview').textContent = $('#modal .form-error').textContent = '';
+    $('#x-column').disabled = $('#y-column').disabled = true;
+    resetBatch();
     const file = event.target.files[0]; if (!file) return;
+    const current = () => token === request && picker.isConnected && $('#modal').open;
     try {
       if (file.size > 10 * 1024 * 1024) throw new Error('CSV exceeds the 10 MB input limit.');
-      raw = await file.text();
+      const content = await file.text();
+      if (!current()) return;
+      raw = content;
       if (!target && !$('#modal [name=name]').value) $('#modal [name=name]').value = file.name.replace(/\.[^.]+$/, '').slice(0, 100);
       preview();
-    } catch (error) { table = null; $('#modal .form-error').textContent = error.message; }
+    } catch (error) { if (current()) $('#modal .form-error').textContent = error.message; }
   };
   $('#delimiter').onchange = () => { if (raw) preview(); };
-  $('#x-column').onchange = pointPreview; $('#y-column').onchange = pointPreview;
+  $('#x-column').onchange = target ? pointPreview : updateMapping;
+  $('#y-column').onchange = pointPreview;
+  if (!target) {
+    $('#batch-mode').onchange = () => {
+      if (batch() && $('#y-column').value !== $('#x-column').value) {
+        for (const c of choices()) c.checked = c.value === $('#y-column').value;
+      }
+      updateMapping();
+    };
+    $('#batch-list').onchange = event => { if (event.target.type === 'checkbox') updateMapping(); };
+    for (const id of ['all-y', 'clear-y']) {
+      $('#' + id).onclick = () => {
+        for (const c of choices()) c.checked = id === 'all-y';
+        updateMapping();
+      };
+    }
+  }
 }
 
 async function action(name, id) {

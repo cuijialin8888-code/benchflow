@@ -15,7 +15,7 @@ BenchFlow is a local-first experimental workspace: organize projects, track samp
 
 1. **Create a project and experiment.** Define your X/Y labels and units.
 2. **Plan runs.** Track sample IDs, groups, notes, and planned/running/complete status in a board or table.
-3. **Bring in observations.** Preview CSV files, choose X/Y columns, and validate numeric rows before importing. Duplicate X values are rejected.
+3. **Bring in observations.** Preview one or more curves from a CSV. Choose a shared X column and the Y columns to import. Duplicate X values are rejected.
 4. **Compare curves.** Select runs, overlay individual curves, or plot group means with sample-SD error bars. Inspect the contributing run count at each X.
 5. **Keep the context.** Plain-text project notes stay alongside the data.
 6. **Take your work with you.** Export measurements, summaries, standalone SVG charts, or a complete JSON backup.
@@ -64,7 +64,24 @@ Time,Response
 60,13.2
 ```
 
-CSV needs a header and at least one numeric data row. Comma, semicolon, and tab delimiters are supported. Select two different columns; other columns are ignored. Decimal and scientific notation are accepted. Imported rows are sorted by X. Blank lines are ignored. Rows containing delimiters or quoted fields are validated even when all fields are empty. Missing values, nonfinite numbers, duplicate numeric X, and malformed records are rejected. Each file creates or replaces **one run**. See [the sample CSV](examples/demo-curve.csv).
+CSV needs a header and at least one numeric data row. Comma, semicolon, and tab delimiters are supported. Select distinct X and Y columns. Unselected columns are ignored. Decimal and scientific notation are accepted. Imported rows are sorted by X. Blank lines are ignored. Rows containing delimiters or quoted fields are validated even when all fields are empty. Missing values, nonfinite numbers, duplicate numeric X, and malformed records are rejected. See [the sample CSV](examples/demo-curve.csv).
+
+### Import several curves from one CSV
+
+```csv
+time_s,inlet_C,outlet_C,note
+0,22.1,22.0,start
+10,31.4,26.8,heating
+20,42.5,35.2,heating
+```
+
+1. Open **Runs → Import CSV**. Select `time_s` as X and turn on **One run per Y column**. The option appears for new imports with three or more columns.
+2. Select `inlet_C` and `outlet_C`. Leave `note` unchecked. Review the run names, groups and optional sample IDs.
+3. Choose **Import 2 runs** to save six points together. If any selected column fails validation, nothing is added. **Workspace → Restore previous save** undoes the entire batch immediately after import.
+
+Use columns with the same units. Sensor locations are separate curves, and sharing a time axis does not make them independent replicates. Check the suggested groups against existing runs before computing group statistics. Replacing an existing run still takes just one Y column.
+
+### Group statistics
 
 Statistics group selected runs by their exact group name and match **exact numeric X values**. No interpolation is performed. `n` is the count of contributing runs at that X. Sample SD uses `n − 1` and is undefined for `n = 1`. The software cannot determine whether your runs are independent; select appropriate runs and keep units consistent. Default analysis includes completed runs only.
 

@@ -22,10 +22,13 @@ The browser checks input file byte size before reading; parsers also cap string 
 
 - UTF-8 with an optional BOM; comma, semicolon or tab selected explicitly.
 - 2–100 unique nonblank column headers; at least one nonblank data record.
-- Quoted fields can contain separators, line breaks and doubled quotes. Ragged rows or invalid quote syntax are rejected. Completely blank records are skipped.
-- Two different selected columns must contain finite decimal numbers. Scientific notation is supported. Decimal commas, unit suffixes, hexadecimal, missing values, NaN and Infinity are rejected.
+- Quoted fields can contain separators, line breaks and doubled quotes. Ragged rows or invalid quote syntax are rejected. Blank lines are skipped, while delimited and quoted empty fields are validated.
+- Select one shared X and one or more distinct Y columns. Selected fields must contain finite decimal numbers. Scientific notation is supported. Decimal commas, unit suffixes, hexadecimal, missing values, NaN and Infinity are rejected.
 - Rows are sorted by numeric X. Equal numeric X values (including `1` and `1.0`) are rejected rather than averaged.
-- Each import creates one run or replaces the curve in an existing run after explicit confirmation. Imports mark that run complete. Names and units are not inferred or converted from numeric values.
+- The default creates one run. For new imports with at least three columns, **One run per Y column** creates one completed run per selected Y in header order. Each curve uses the same sorted X values. Unselected cells are ignored after structural validation.
+- Each Y header suggests an editable name and group. A multiline or overlong group must be entered manually. Equal group names pool data across imports. The user determines whether runs are independent and units match.
+- A batch uses one workspace revision and one undo step. Each selected Y costs one run and one point per data row. Invalid selections, capacity errors and failed saves leave the previous workspace intact.
+- Replacing a curve always affects only the chosen run, marks it complete and preserves its metadata. No unit conversion is performed.
 
 ## Group summaries
 

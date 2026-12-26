@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyWorkspace, validateWorkspace, validatePoints, createProject, createExperiment, createRun, createNote, removeProject, removeExperiment, parseBackup } from '../src/model.js';
-import { parseCSV, csvPoints, measurementsCSV, summaryCSV, csvCell } from '../src/csv.js';
+import { parseCSV, csvPoints, csvSeries, measurementsCSV, summaryCSV, csvCell } from '../src/csv.js';
 import { describe, aggregate, runSummary } from '../src/stats.js';
 import { demoWorkspace } from '../src/demo.js';
 import { chartSVG, legend } from '../src/chart.js';
@@ -78,6 +78,30 @@ test('CSV keeps empty records for validation while ignoring blank lines', () => 
     assert.throws(() => parseCSV(raw + '""' + end, sep), /Record 3 has 1 fields/);
     assert.equal(parseCSV(raw + '\r\n   ' + end, sep).rows.length, 2);
   }
+});
+test('wide CSV sorts all chosen curves together, leaving the table and unused text intact', () => {
+  const table = parseCSV('A;note;t;B\n5;late;2;9\n1;early;0;4', ';');
+  const original = structuredClone(table);
+  assert.deepEqual(csvSeries(table, 2, [3, 0]), [
+    { column: 3, points: [{ x: 0, y: 4 }, { x: 2, y: 9 }] },
+    { column: 0, points: [{ x: 0, y: 1 }, { x: 2, y: 5 }] },
+  ]);
+  assert.deepEqual(table, original);
+});
+test('wide CSV rejects ambiguous mappings and reports original record and column', () => {
+  const table = parseCSV('time,a,b\n2,1,bad\n0,2,3');
+  for (const columns of [[], [0], [1, 1], [-1], [1, 3], [1.5]]) {
+    assert.throws(() => csvSeries(table, 0, columns));
+  }
+  assert.throws(() => csvSeries(table, 0, [1, 2]), /Record 2.*“b”/);
+  assert.throws(() => csvSeries(parseCSV('t,a,b\n1,2,3\n1.0,4,5'), 0, [1, 2]), /unique/);
+});
+test('wide CSV checks workspace capacity for the entire selection', () => {
+  const table = parseCSV('t,a,b\n0,2,3\n1,4,5');
+  const runs = Array(19).fill({ points: Array(10000) });
+  assert.equal(csvSeries(table, 0, [1, 2], [...runs, { points: Array(9996) }]).length, 2);
+  assert.throws(() => csvSeries(table, 0, [1, 2], [...runs, { points: Array(9997) }]), /Only 3 points/);
+  assert.throws(() => csvSeries(table, 0, [1, 2], Array(1999).fill({ points: [] })), /2000 runs/);
 });
 test('CSV mapping rejects same columns and duplicated numeric X', () => {
   const table = parseCSV('x,y\n1,2\n1.0,3');

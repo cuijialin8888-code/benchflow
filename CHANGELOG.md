@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Import multiple Y columns against one shared X axis in a single save. Review each run's name, group and sample ID before committing.
+- Preview the total point count and X range, identify invalid cells by column and source record, and undo the entire batch with one restore. Existing single-run replacement and version-1 backups remain compatible.
+
 - Validate empty delimited and quoted CSV records so missing measurements cannot silently disappear during import. Blank lines are still ignored.
 
 ## 0.1.0 — 2026-11-04
